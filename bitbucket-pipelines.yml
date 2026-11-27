@@ -1,0 +1,158 @@
+
+
+image: python:3.14-slim
+
+clone:
+  # SonarQube needs full history to attribute issues to authors and to work
+  # out "new code". A shallow clone silently degrades those results.
+  depth: full
+
+definitions:
+  caches:
+    pipcache: ~/.cache/pip
+  services:
+    docker:
+      memory: 3072
+
+  steps:
+    # ---------------------------------------------------------------- preflight
+    - step: &preflight
+        name: Preflight — required variables
+        image: alpine:3.21
+        script:
+          - |
+            missing=""
+            for var in SONAR_HOST_URL SONAR_TOKEN DOCKERHUB_USERNAME DOCKERHUB_TOKEN IMAGE_NAME; do
+              eval "value=\$$var"
+              [ -z "$value" ] && missing="$missing $var"
+            done
+            if [ -n "$missing" ]; then
+              echo "✗ Missing repository variables:$missing"
+              echo "  Add them under Repository settings > Pipelines > Repository variables."
+              exit 1
+            fi
+            echo "✓ All required variables are present."
+
+    # --------------------------------------------------------------------- lint
+    - step: &lint
+        name: Lint (ruff)
+        caches: [pipcache]
+        script:
+          - pip install --no-cache-dir --upgrade pip
+          - pip install -r requirements-dev.txt
+          # Any rule violation or formatting drift fails the build.
+          - ruff check --output-format=full .
+          - ruff format --check .
+
+    # --------------------------------------------------------- test + coverage
+    - step: &test
+        name: Tests + coverage gate
+        caches: [pipcache]
+        script:
+          - pip install --no-cache-dir --upgrade pip
+          - pip install -r requirements-dev.txt
+          # --cov-fail-under is the fast local gate; SonarQube enforces the
+          # project-wide gate afterwards. Both must pass.
+          - |
+            pytest \
+              --cov \
+              --cov-report=xml \
+              --cov-report=term-missing \
+              --cov-fail-under=${COVERAGE_THRESHOLD:-85} \
+              --junitxml=test-reports/junit.xml
+        artifacts:
+          # Handed to the SonarQube step below.
+          - coverage.xml
+          - test-reports/**
+
+    # --------------------------------------------------------------- sonarqube
+    - step: &sonarqube
+        name: SonarQube scan + quality gate
+        caches: [pipcache]
+        script:
+          # Scan and gate run in the SAME step on purpose: the gate pipe reads
+          # the report-task metadata the scan pipe leaves behind on disk.
+          - pipe: sonarsource/sonarqube-scan:2.0.1
+            variables:
+              SONAR_HOST_URL: $SONAR_HOST_URL
+              SONAR_TOKEN: $SONAR_TOKEN
+              DEBUG: "false"
+          # Blocks until SonarQube finishes analysis, then fails the build if
+          # the project's quality gate is not OK — including its coverage
+          # condition. Configure that condition in SonarQube (see README).
+          - pipe: sonarsource/sonarqube-quality-gate:1.0.0
+            variables:
+              SONAR_HOST_URL: $SONAR_HOST_URL
+              SONAR_TOKEN: $SONAR_TOKEN
+              REPORT_FILE: ".bitbucket/pipelines/generated/pipe/sonar/report-task.txt"
+
+    # ---------------------------------------------------------- build and push
+    - step: &build-and-push
+        name: Build image and push to Docker Hub
+        size: 2x
+        services: [docker]
+        image: docker:28-cli
+        script:
+          - export IMAGE="$DOCKERHUB_USERNAME/$IMAGE_NAME"
+          - export SHA="$(echo "$BITBUCKET_COMMIT" | cut -c1-7)"
+          # Immutable, traceable tags: build number and commit sha. `latest`
+          # is the only mutable one and only ever moves on main.
+          - export TAGS="$BITBUCKET_BUILD_NUMBER $SHA latest"
+          - echo "Building $IMAGE with tags: $TAGS"
+
+          # Re-runs the Dockerfile's test stage inside the image itself, so the
+          # artifact that ships is proven against its own pinned dependencies.
+          - docker build --target test -t "$IMAGE:ci-test" .
+
+          - |
+            docker build \
+              --target runtime \
+              --label "org.opencontainers.image.revision=$BITBUCKET_COMMIT" \
+              --label "org.opencontainers.image.source=$BITBUCKET_GIT_HTTP_ORIGIN" \
+              --label "org.opencontainers.image.version=$BITBUCKET_BUILD_NUMBER" \
+              -t "$IMAGE:$BITBUCKET_BUILD_NUMBER" .
+
+          - for tag in $SHA latest; do docker tag "$IMAGE:$BITBUCKET_BUILD_NUMBER" "$IMAGE:$tag"; done
+
+          # Smoke test the exact image being published before it leaves CI.
+          - docker run -d --name vault -p 8000:8000 "$IMAGE:$BITBUCKET_BUILD_NUMBER"
+          - |
+            for i in $(seq 1 30); do
+              docker exec vault python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=2)" 2>/dev/null && break
+              [ "$i" = "30" ] && { echo "✗ Container never became healthy"; docker logs vault; exit 1; }
+              sleep 2
+            done
+          - echo "✓ Image serves /health"
+          - docker rm -f vault
+
+          - echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+          - for tag in $TAGS; do docker push "$IMAGE:$tag"; done
+          - docker logout
+          - echo "✓ Pushed $IMAGE -> $TAGS"
+
+pipelines:
+  # Protected path: only main publishes to Docker Hub.
+  branches:
+    main:
+      - step: *preflight
+      - parallel:
+          - step: *lint
+          - step: *test
+      - step: *sonarqube
+      - step:
+          <<: *build-and-push
+          deployment: production
+
+    # Any other branch: fast feedback only, no publish.
+    "{feature/*,bugfix/*,hotfix/*}":
+      - parallel:
+          - step: *lint
+          - step: *test
+
+  # Pull requests get every gate except the publish step.
+  pull-requests:
+    "**":
+      - parallel:
+          - step: *lint
+          - step: *test
+      - step: *sonarqube
