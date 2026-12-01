@@ -171,9 +171,7 @@ pipelines:
           - step: *lint
           - step: *test
       - step: *sonarqube
-      - step:
-          <<: *build-and-push
-          deployment: production
+      - step: *build-and-push
       - step: *deploy
 
     # Any other branch: fast feedback only, no publish.
