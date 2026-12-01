@@ -96,7 +96,7 @@ definitions:
           # Immutable, traceable tags: build number and commit sha. `latest`
           # is the only mutable one and only ever moves on main.
           - export TAGS="$BITBUCKET_BUILD_NUMBER $SHA latest"
-          - echo "Building $IMAGE with tags: $TAGS"
+          - 'echo "Building $IMAGE with tags: $TAGS"'
 
           # Re-runs the Dockerfile's test stage inside the image itself, so the
           # artifact that ships is proven against its own pinned dependencies.
