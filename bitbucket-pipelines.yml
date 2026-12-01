@@ -8,6 +8,9 @@ clone:
 definitions:
   caches:
     pipcache: ~/.cache/pip
+    # Analyzer plugins + scanner downloads. Without this the scanner refetches
+    # them from the SonarQube server on every run.
+    sonar: .sonar
   services:
     docker:
       memory: 3072
@@ -66,7 +69,7 @@ definitions:
     # --------------------------------------------------------------- sonarqube
     - step: &sonarqube
         name: SonarQube scan + quality gate
-        caches: [pipcache]
+        caches: [sonar]
         script:
           # Scan and gate run in the SAME step on purpose: the gate pipe reads
           # the report-task metadata the scan pipe leaves behind on disk.
@@ -75,6 +78,14 @@ definitions:
               SONAR_HOST_URL: $SONAR_HOST_URL
               SONAR_TOKEN: $SONAR_TOKEN
               DEBUG: "false"
+              # The pipe image already ships OpenJDK 21. Without this the
+              # scanner downloads a whole JRE from the SonarQube server on
+              # every run - ~9 minutes when that server is behind a tunnel.
+              SONAR_SCANNER_SKIP_JRE_PROVISIONING: "true"
+              # Default is /opt/sonar-scanner/.sonar, which lives INSIDE the
+              # pipe container and is destroyed with it. Redirect into the
+              # build dir so the `sonar` cache above can actually persist it.
+              SONAR_USER_HOME: ${BITBUCKET_CLONE_DIR}/.sonar
           # Blocks until SonarQube finishes analysis, then fails the build if
           # the project's quality gate is not OK — including its coverage
           # condition. Configure that condition in SonarQube (see README).
