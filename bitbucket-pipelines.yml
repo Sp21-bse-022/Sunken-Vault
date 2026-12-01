@@ -70,7 +70,7 @@ definitions:
         script:
           # Scan and gate run in the SAME step on purpose: the gate pipe reads
           # the report-task metadata the scan pipe leaves behind on disk.
-          - pipe: sonarsource/sonarqube-scan:2.0.1
+          - pipe: sonarsource/sonarqube-scan:5.2.0
             variables:
               SONAR_HOST_URL: $SONAR_HOST_URL
               SONAR_TOKEN: $SONAR_TOKEN
@@ -78,7 +78,7 @@ definitions:
           # Blocks until SonarQube finishes analysis, then fails the build if
           # the project's quality gate is not OK — including its coverage
           # condition. Configure that condition in SonarQube (see README).
-          - pipe: sonarsource/sonarqube-quality-gate:1.0.0
+          - pipe: sonarsource/sonarqube-quality-gate:1.2.2
             variables:
               SONAR_HOST_URL: $SONAR_HOST_URL
               SONAR_TOKEN: $SONAR_TOKEN
