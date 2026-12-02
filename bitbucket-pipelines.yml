@@ -93,6 +93,10 @@ definitions:
         services: [docker]
         image: docker:28-cli
         script:
+          # Bitbucket forbids privileged containers, and `docker build` in
+          # docker:*-cli routes through buildx, which tries to boot a
+          # privileged buildkit container. Force the classic builder.
+          - export DOCKER_BUILDKIT=0
           - export IMAGE="$DOCKERHUB_USERNAME/$IMAGE_NAME"
           - export SHA="$(echo "$BITBUCKET_COMMIT" | cut -c1-7)"
           # Immutable, traceable tags: build number and commit sha. `latest`

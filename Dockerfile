@@ -11,16 +11,14 @@ ENV PATH="/opt/venv/bin:$PATH"
 
 # Copied on their own so dependency layers cache independently of app code.
 COPY requirements.txt requirements-dev.txt ./
-RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --requirement requirements.txt
+RUN pip install --no-cache-dir --requirement requirements.txt
 
 FROM builder AS test
 
 ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONPATH=/build
 
-RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --requirement requirements-dev.txt
+RUN pip install --no-cache-dir --requirement requirements-dev.txt
 
 COPY app ./app
 COPY tests ./tests
