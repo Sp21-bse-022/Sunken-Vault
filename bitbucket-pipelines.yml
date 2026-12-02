@@ -85,7 +85,6 @@ definitions:
             variables:
               SONAR_HOST_URL: $SONAR_HOST_URL
               SONAR_TOKEN: $SONAR_TOKEN
-              REPORT_FILE: ".bitbucket/pipelines/generated/pipe/sonar/report-task.txt"
 
     # ---------------------------------------------------------- build and push
     - step: &build-and-push
