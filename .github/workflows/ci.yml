@@ -142,15 +142,29 @@ jobs:
           hostname: gha-sonar-${{ github.run_number }}
           version: latest
 
+      # SonarQube 26.x refuses anything older than Java 21, but the
+      # scanner-cli this action installs bundles Java 17. Provisioning a JRE
+      # would instead pull one from the SonarQube server itself — ~9 minutes
+      # when that server is a home machine behind Tailscale. So: skip
+      # provisioning, and hand the scanner a Java 21 that is already on the
+      # runner. setup-java is cached on GitHub images and costs ~2 seconds.
+      - name: Install Java 21 for the scanner
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
       - name: Scan
         uses: SonarSource/sonarqube-scan-action@v6
         env:
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-          # The action image already ships a JRE. Without this the scanner
-          # downloads a whole JRE from the SonarQube server on every run —
-          # ~9 minutes when that server is behind a tunnel.
           SONAR_SCANNER_SKIP_JRE_PROVISIONING: "true"
+          # Belt and braces: the action points JAVA_HOME at the CLI's own
+          # bundled (17) JRE, so JAVA_HOME alone is not enough —
+          # SONAR_SCANNER_JAVA_EXE_PATH takes precedence over it.
+          SONAR_SCANNER_JAVA_EXE_PATH: ${{ env.JAVA_HOME }}/bin/java
+          JAVA_HOME: ${{ env.JAVA_HOME }}
 
       # Blocks until SonarQube finishes analysis, then fails the build if the
       # project's quality gate is not OK — including its coverage condition.
