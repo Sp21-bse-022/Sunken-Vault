@@ -84,6 +84,69 @@ docker build --target test -t sunken-vault:test .
 The runtime image runs as the unprivileged `vault` user (uid 10001) and ships
 a `HEALTHCHECK` that polls `/health`. Override the port with `-e PORT=9000`.
 
+## CI/CD
+
+GitHub Actions — [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+`bitbucket-pipelines.yml` is kept alongside it as a reference and is not wired
+to anything.
+
+| Trigger | Jobs |
+| --- | --- |
+| push to `main` | preflight -> lint + test -> sonarqube -> build-and-push -> deploy |
+| pull request | lint + test -> sonarqube |
+| push to any other branch | lint + test |
+
+Lint and test run in parallel. Runs on a branch are cancelled when a newer
+commit lands; runs on `main` are not, because a half-finished deploy is worse
+than a few wasted minutes.
+
+### Secrets
+
+Settings -> Secrets and variables -> Actions -> **Secrets**:
+
+| Secret | Used by |
+| --- | --- |
+| `SONAR_HOST_URL` | sonarqube — e.g. `http://100.x.y.z:9000` |
+| `SONAR_TOKEN` | sonarqube |
+| `DOCKERHUB_USERNAME` | build-and-push, deploy |
+| `DOCKERHUB_TOKEN` | build-and-push |
+| `TS_AUTHKEY` | sonarqube, deploy — a **reusable, ephemeral** Tailscale auth key |
+| `DEPLOY_SSH_KEY` | deploy — base64 of the private key (`base64 -w0 ~/.ssh/id_ed25519`) |
+| `DEPLOY_HOST` | deploy — the server's tailnet IP |
+
+And under **Variables** (optional, not secret):
+
+| Variable | Default |
+| --- | --- |
+| `IMAGE_NAME` | `sunken-vault` |
+| `COVERAGE_THRESHOLD` | `85` |
+
+The `preflight` job fails fast on `main` if any required secret is empty, so a
+missing value costs one minute instead of a full pipeline.
+
+### Reaching SonarQube from a GitHub runner
+
+The `sonarqube` and `deploy` jobs join your tailnet with
+`tailscale/github-action` as ephemeral nodes. Three things have to be true or
+the Sonar job hangs until it times out:
+
+1. **SonarQube must listen beyond loopback.** `sonarqube/.env` ships with
+   `SONAR_BIND=127.0.0.1`. Set it to `0.0.0.0` (or the host's tailnet IP) and
+   `docker compose up -d` again.
+2. **`SONAR_HOST_URL` must be an IP, not a MagicDNS name.** The scan and
+   quality-gate actions run inside Docker containers, which don't inherit the
+   runner's MagicDNS resolver.
+3. **The machine running SonarQube has to be online** for the whole job, and
+   your tailnet ACLs must let the ephemeral `gha-*` nodes reach port `9000`
+   on it and port `22` on the deploy host.
+
+`SONAR_SCANNER_SKIP_JRE_PROVISIONING=true` is set on the scan step. Without it
+the scanner pulls an entire JRE from your SonarQube server on every run — which
+over a tunnel is most of the build.
+
+The quality gate reads a verdict; it does not define one. The coverage
+condition lives in SonarQube itself — see [`sonarqube/README.md`](sonarqube/README.md).
+
 ## Layout
 
 ```
@@ -99,6 +162,7 @@ app/
   static/index.html  the client
 tests/               58 tests
 Dockerfile           builder -> test -> runtime
+.github/workflows/   GitHub Actions pipeline
 ```
 
 ## Test
