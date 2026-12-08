@@ -20,7 +20,7 @@ definitions:
         script:
           - |
             missing=""
-            for var in SONAR_HOST_URL SONAR_TOKEN DOCKERHUB_USERNAME DOCKERHUB_TOKEN IMAGE_NAME TS_AUTHKEY DEPLOY_SSH_KEY; do
+            for var in SONAR_HOST_URL SONAR_TOKEN DOCKERHUB_USERNAME DOCKERHUB_TOKEN IMAGE_NAME TS_AUTHKEY DEPLOY_SSH_KEY DEPLOY_HOST; do
               eval "value=\$$var"
               [ -z "$value" ] && missing="$missing $var"
             done
