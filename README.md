@@ -110,9 +110,8 @@ Settings -> Secrets and variables -> Actions -> **Secrets**:
 | `SONAR_TOKEN` | sonarqube |
 | `DOCKERHUB_USERNAME` | build-and-push, deploy |
 | `DOCKERHUB_TOKEN` | build-and-push |
-| `TS_AUTHKEY` | sonarqube, deploy — a **reusable, ephemeral** Tailscale auth key |
-| `DEPLOY_SSH_KEY` | deploy — base64 of the private key (`base64 -w0 ~/.ssh/id_ed25519`) |
-| `DEPLOY_HOST` | deploy — the server's tailnet IP |
+| `TS_AUTHKEY` | sonarqube, deploy — a **reusable, ephemeral** key tagged `tag:ci` |
+| `DEPLOY_HOST` | deploy — the server's tailnet IP or MagicDNS name |
 
 And under **Variables** (optional, not secret):
 
@@ -139,6 +138,24 @@ the Sonar job hangs until it times out:
 3. **The machine running SonarQube has to be online** for the whole job, and
    your tailnet ACLs must let the ephemeral `gha-*` nodes reach port `9000`
    on it and port `22` on the deploy host.
+
+### Tailscale SSH instead of a deploy key
+
+The deploy job authenticates with the ephemeral runner's own tailnet identity
+rather than a stored private key, so there is no `DEPLOY_SSH_KEY` secret to
+leak or rotate. Three things have to line up:
+
+1. The home server runs `tailscale up --ssh` and carries `tag:server`.
+2. The `TS_AUTHKEY` secret is a key tagged `tag:ci` — the ACL grants access by
+   tag, so an untagged node is refused at the policy layer, not by sshd.
+3. The tailnet ACL has an `ssh` rule with **`"action": "accept"`** from
+   `tag:ci` to `tag:server` for the `deploy` user. `"check"` requires an
+   interactive browser re-auth, which no CI job can complete — it hangs until
+   the step times out.
+
+Tagging the server removes it from `autogroup:self`, so keep a separate
+`ssh` rule letting your own devices reach `tag:server` or you lose interactive
+access to your own machine.
 
 `SONAR_SCANNER_SKIP_JRE_PROVISIONING=true` is set on the scan step. Without it
 the scanner pulls an entire JRE from your SonarQube server on every run — which

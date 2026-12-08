@@ -37,12 +37,11 @@ jobs:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
           TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
           missing=""
           for var in SONAR_HOST_URL SONAR_TOKEN DOCKERHUB_USERNAME DOCKERHUB_TOKEN \
-                     TS_AUTHKEY DEPLOY_SSH_KEY DEPLOY_HOST; do
+                     TS_AUTHKEY DEPLOY_HOST; do
             [ -z "${!var}" ] && missing="$missing $var"
           done
           if [ -n "$missing" ]; then
@@ -261,6 +260,8 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
+      # The auth key must carry `tag:ci` — the tailnet ACL grants SSH on the
+      # basis of that tag, so an untagged node is refused at the policy layer.
       - name: Connect to Tailscale
         uses: tailscale/github-action@v3
         with:
@@ -268,16 +269,13 @@ jobs:
           hostname: gha-deploy-${{ github.run_number }}
           version: latest
 
-      - name: Install SSH key
-        env:
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-        run: |
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          echo "$DEPLOY_SSH_KEY" | base64 -d > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-
       # The commands between the EOF markers run on the server (`bash -s`
       # reads them from stdin). $IMAGE is filled in here, before they are sent.
+      #
+      # `tailscale ssh` authenticates with this ephemeral node's tailnet
+      # identity, so there is no private key to store, mount or rotate. The
+      # ACL rule must be `action: accept`; `check` demands an interactive
+      # browser re-auth that no CI job can satisfy.
       - name: Pull and restart the container
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -286,8 +284,7 @@ jobs:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
           IMAGE="$DOCKERHUB_USERNAME/$IMAGE_NAME:$TAG"
-          ssh -o StrictHostKeyChecking=accept-new \
-              "deploy@$DEPLOY_HOST" bash -s <<EOF
+          tailscale ssh "deploy@$DEPLOY_HOST" bash -s <<EOF
           set -euo pipefail
           docker pull $IMAGE
           docker rm -f vault 2>/dev/null || true
