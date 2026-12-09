@@ -181,13 +181,14 @@ app receives `/game/games` and returns 404 — the failure looks like a broken
 frontend rather than a proxy mistake, because the page loads and only the API
 calls underneath it fail.
 
-A ready config is in [`deploy/nginx-sunken-vault.conf`](deploy/nginx-sunken-vault.conf):
+`location /game` without a trailing slash is a prefix match: it also captures
+`/games`, and a `proxy_pass` ending in `/` then rewrites that to `/s`. The page
+loads and only the API calls fail, so it presents as a broken frontend.
+[`deploy/nginx-sunken-vault.conf`](deploy/nginx-sunken-vault.conf) is a drop-in
+`location` block that avoids this.
 
-```bash
-sudo cp deploy/nginx-sunken-vault.conf /etc/nginx/sites-available/sunken-vault
-sudo ln -s /etc/nginx/sites-available/sunken-vault /etc/nginx/sites-enabled/
-sudo nginx -t && sudo systemctl reload nginx
-```
+`ROOT_PATH` is set on the container by the deploy job from the `ROOT_PATH`
+repository variable — leave it unset to serve at the root.
 
 The container publishes on `127.0.0.1:7000`, so nginx is the only listener
 reachable from outside the host.
