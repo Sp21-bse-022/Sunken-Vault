@@ -1,9 +1,10 @@
 import os
+import re
 import secrets
 import uuid
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.responses import HTMLResponse
 
 from app.game.engine import InvalidAction, new_game, perform
@@ -13,10 +14,28 @@ from app.store import store
 
 STATIC_DIR = Path(__file__).parent / "static"
 
-# Set when a reverse proxy serves the app under a prefix and strips it before
-# forwarding — e.g. nginx `location /game/ { proxy_pass http://…:7000/; }`
-# needs ROOT_PATH=/game. Empty (the default) means served at the root.
+# Fallback for when no proxy announces a prefix — running the container
+# directly, say. A proxy's X-Forwarded-Prefix header takes precedence.
 ROOT_PATH = os.environ.get("ROOT_PATH", "").rstrip("/")
+
+# The prefix is interpolated into a <base href> attribute, so it is validated
+# rather than trusted. Only nginx can reach this container (it binds
+# 127.0.0.1), but a header that reaches an HTML attribute unchecked is how
+# markup injection starts; anything unexpected is dropped and the app falls
+# back to serving at the root.
+# The (?!/) matters: "//evil.example.com" is a valid path-looking string but
+# a protocol-relative URL in a <base href>, which would silently retarget
+# every API call to another origin.
+_SAFE_PREFIX = re.compile(r"\A/(?!/)[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*\Z")
+
+
+def _resolve_prefix(forwarded: str | None) -> str:
+    """Mount point to write into <base href>, proxy header first."""
+    raw = (forwarded or ROOT_PATH).strip().rstrip("/")
+    if not raw or ".." in raw:
+        return ""
+    return raw if _SAFE_PREFIX.match(raw) else ""
+
 
 # ROOT_PATH is read above only to rewrite <base href>. The ASGI root_path
 # that fixes generated URLs in /docs is passed to uvicorn instead — the
@@ -32,11 +51,13 @@ app = FastAPI(
 
 
 @app.get("/", include_in_schema=False)
-def index() -> HTMLResponse:
-    # The client resolves every API call against <base href>. Rewriting it
-    # here is what lets one build serve correctly at any mount point.
+def index(request: Request) -> HTMLResponse:
+    # The client resolves every API call against <base href>. nginx strips its
+    # prefix before forwarding, so the request alone cannot reveal the mount
+    # point — the proxy has to announce it via X-Forwarded-Prefix.
+    prefix = _resolve_prefix(request.headers.get("x-forwarded-prefix"))
     html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
-    return HTMLResponse(html.replace('<base href="/" />', f'<base href="{ROOT_PATH}/" />'))
+    return HTMLResponse(html.replace('<base href="/" />', f'<base href="{prefix}/" />'))
 
 
 @app.get("/health")

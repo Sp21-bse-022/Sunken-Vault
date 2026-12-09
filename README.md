@@ -171,10 +171,10 @@ root, and the server rewrites that tag from the `ROOT_PATH` environment
 variable. One image therefore serves correctly at `/` or under a prefix,
 without a rebuild.
 
-| Arrangement | `ROOT_PATH` | nginx |
-| --- | --- | --- |
-| At the root | unset | `location / { proxy_pass http://127.0.0.1:7000; }` |
-| Under `/game/` | `/game` | `location /game/ { proxy_pass http://127.0.0.1:7000/; }` |
+| Arrangement | nginx |
+| --- | --- |
+| At the root | `location / { proxy_pass http://127.0.0.1:7000; }` |
+| Under `/game/` | `location /game/ { proxy_pass http://127.0.0.1:7000/; proxy_set_header X-Forwarded-Prefix /game; }` |
 
 The trailing slash on `proxy_pass` is what strips the prefix. Without it the
 app receives `/game/games` and returns 404 — the failure looks like a broken
@@ -187,8 +187,15 @@ loads and only the API calls fail, so it presents as a broken frontend.
 [`deploy/nginx-sunken-vault.conf`](deploy/nginx-sunken-vault.conf) is a drop-in
 `location` block that avoids this.
 
-`ROOT_PATH` is set on the container by the deploy job from the `ROOT_PATH`
-repository variable — leave it unset to serve at the root.
+nginx announces the mount point with `X-Forwarded-Prefix`, so the proxy config
+is the only place the prefix appears — no environment variable, and moving the
+app needs no redeploy. `ROOT_PATH` remains as a fallback for running the
+container without a proxy.
+
+The header is validated before it reaches the `<base href>` attribute.
+`//evil.example.com` is a plausible-looking path but a protocol-relative URL,
+and would silently retarget every API call to another origin; it and anything
+else unexpected is discarded in favour of the root.
 
 The container publishes on `127.0.0.1:7000`, so nginx is the only listener
 reachable from outside the host.

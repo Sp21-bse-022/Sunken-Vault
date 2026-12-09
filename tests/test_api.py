@@ -38,20 +38,34 @@ def test_index_carries_a_base_href_for_relative_api_calls():
     assert '<base href="/" />' in response.text
 
 
-def test_index_rewrites_base_href_from_root_path(monkeypatch):
-    import importlib
+def test_index_rewrites_base_href_from_proxy_header():
+    # nginx strips its prefix before forwarding, so the request alone cannot
+    # reveal the mount point — the proxy announces it with this header.
+    body = client.get("/", headers={"X-Forwarded-Prefix": "/game"}).text
+    assert '<base href="/game/" />' in body
 
-    from fastapi.testclient import TestClient
 
-    monkeypatch.setenv("ROOT_PATH", "/game/")
-    module = importlib.reload(importlib.import_module("app.main"))
-    try:
-        body = TestClient(module.app).get("/").text
-        # Trailing slash stripped from the env value, re-added in the tag.
-        assert '<base href="/game/" />' in body
-    finally:
-        monkeypatch.delenv("ROOT_PATH")
-        importlib.reload(module)
+def test_index_tolerates_a_trailing_slash_on_the_prefix():
+    body = client.get("/", headers={"X-Forwarded-Prefix": "/game/"}).text
+    assert '<base href="/game/" />' in body
+
+
+@pytest.mark.parametrize(
+    "hostile",
+    [
+        '/game" onload="alert(1)',  # breaks out of the href attribute
+        "/game><script>x</script>",  # closes the tag entirely
+        "game",  # no leading slash
+        "//evil.example.com",  # protocol-relative, would retarget the API
+    ],
+)
+def test_index_drops_an_unsafe_forwarded_prefix(hostile):
+    # The value lands inside an HTML attribute, so anything unexpected is
+    # discarded and the app falls back to serving at the root.
+    body = client.get("/", headers={"X-Forwarded-Prefix": hostile}).text
+    assert '<base href="/" />' in body
+    assert "onload" not in body
+    assert "evil.example.com" not in body
 
 
 def test_create_game_returns_a_rendered_dungeon():
