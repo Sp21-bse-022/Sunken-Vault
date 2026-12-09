@@ -3,290 +3,165 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<!-- Rewritten by the server from ROOT_PATH. Every fetch below is
-     relative, so the app works at / or under an nginx prefix such as
-     /game without a rebuild. -->
+<!-- Rewritten by the server from X-Forwarded-Prefix (or ROOT_PATH). Every
+     asset and fetch below is relative, so the app works at / or under an
+     nginx prefix such as /game without a rebuild. -->
 <base href="/" />
 <title>Sunken Vault</title>
-<style>
-  :root {
-    --bg: #0b0d12;
-    --panel: #141821;
-    --edge: #262d3b;
-    --ink: #c8d2e0;
-    --muted: #70809a;
-    --gold: #e3b341;
-    --blood: #e05252;
-    --mana: #5aa9e6;
-    --good: #5fd48a;
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    background: radial-gradient(1200px 600px at 50% -10%, #171c28, var(--bg));
-    color: var(--ink);
-    font: 14px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    min-height: 100vh;
-    display: flex;
-    justify-content: center;
-    padding: 20px 14px 40px;
-  }
-  .wrap { width: 100%; max-width: 1080px; }
-  header {
-    display: flex; flex-wrap: wrap; align-items: baseline;
-    gap: 10px 16px; margin-bottom: 14px;
-  }
-  h1 {
-    font-size: 20px; letter-spacing: .22em; text-transform: uppercase;
-    margin: 0; color: var(--gold); font-weight: 600;
-  }
-  .tagline { color: var(--muted); font-size: 12px; }
-  .controls { margin-left: auto; display: flex; gap: 8px; align-items: center; }
-  input, button {
-    font: inherit; color: var(--ink); background: var(--panel);
-    border: 1px solid var(--edge); border-radius: 6px; padding: 5px 10px;
-  }
-  input { width: 110px; }
-  button { cursor: pointer; }
-  button:hover { border-color: #3d4759; background: #1b2130; }
-  .layout { display: grid; grid-template-columns: minmax(0,1fr) 230px; gap: 14px; }
-  @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } }
-  .card {
-    background: var(--panel); border: 1px solid var(--edge);
-    border-radius: 10px; padding: 12px;
-  }
-  #map {
-    white-space: pre; line-height: 1.06; letter-spacing: .04em;
-    font-size: clamp(9px, 1.65vw, 17px); overflow-x: auto; margin: 0;
-    text-align: center;
-  }
-  .v-wall  { color: #5d6a80; }
-  .v-floor { color: #3f4a5d; }
-  .m-wall  { color: #2b3242; }
-  .m-floor { color: #1f2532; }
-  .unknown { color: transparent; }
-  .you     { color: #ffffff; text-shadow: 0 0 8px #8fb8ff; font-weight: 700; }
-  .mob     { color: var(--blood); font-weight: 700; }
-  .mob.m   { color: #7a3838; }
-  .stairs  { color: var(--good); font-weight: 700; }
-  .gold    { color: var(--gold); }
-  .potion  { color: var(--mana); }
-  .shard   { color: #d98cff; text-shadow: 0 0 10px #a855f7; font-weight: 700; }
-  .stat { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
-  .stat span:last-child { color: #fff; }
-  .bar { height: 7px; border-radius: 4px; background: #222838; overflow: hidden; margin: 4px 0 10px; }
-  .bar > i { display: block; height: 100%; transition: width .18s ease; }
-  .hp > i { background: linear-gradient(90deg, #8b2f2f, var(--blood)); }
-  .xp > i { background: linear-gradient(90deg, #2f6b8b, var(--mana)); }
-  h2 {
-    font-size: 11px; letter-spacing: .18em; text-transform: uppercase;
-    color: var(--muted); margin: 0 0 8px; font-weight: 600;
-  }
-  #log { height: 150px; overflow-y: auto; font-size: 12.5px; }
-  #log div { padding: 1px 0; color: #9fb0c6; }
-  #log div:last-child { color: #fff; }
-  #mobs div { display: flex; justify-content: space-between; font-size: 12.5px; }
-  .keys { margin-top: 12px; color: var(--muted); font-size: 12px; }
-  .keys b { color: var(--ink); font-weight: 600; }
-  .banner {
-    text-align: center; padding: 8px; border-radius: 8px; margin-bottom: 12px;
-    font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
-  }
-  .banner.won  { background: #1e2b1f; color: var(--good); border: 1px solid #2f5c3b; }
-  .banner.dead { background: #2b1b1b; color: var(--blood); border: 1px solid #5c2f2f; }
-  .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-top: 10px; }
-  .pad button { padding: 9px 0; }
-</style>
+<link rel="stylesheet" href="static/style.css" />
 </head>
 <body>
 <div class="wrap">
   <header>
     <h1>Sunken Vault</h1>
-    <span class="tagline">descend 8 levels · take the Shard · don't die</span>
+    <span class="tagline">descend 8 floors · take the Shard · don't die</span>
     <div class="controls">
-      <input id="seed" placeholder="seed" inputmode="numeric" />
-      <button id="new">New run</button>
+      <button id="tut-btn" class="ghost" title="Replay the introduction for new players">How to play</button>
+      <button id="help-btn" class="ghost" title="Map legend, creatures and rules (shortcut: ?)">Legend</button>
+      <input id="seed" placeholder="seed" inputmode="numeric"
+             title="Enter a number to replay an exact dungeon, or leave blank for a random one" />
+      <button id="new" title="Abandon this run and start a new one">New run</button>
     </div>
   </header>
+
+  <div id="objective">
+    <span class="obj-label">Goal</span>
+    <span class="obj-main" id="obj-main">—</span>
+    <span class="obj-label">Now</span>
+    <span class="obj-task" id="obj-task">—</span>
+    <span class="obj-progress">
+      <span class="obj-label" id="obj-depth">—</span>
+      <span class="pips" id="pips"></span>
+    </span>
+  </div>
 
   <div id="banner"></div>
 
   <div class="layout">
-    <div class="card"><pre id="map">loading…</pre></div>
+    <div class="card" id="map-card">
+      <div id="map-scroll"><pre id="map" aria-label="Dungeon map">loading…</pre></div>
+    </div>
+
     <div>
       <div class="card">
         <h2>Delver</h2>
-        <div class="stat"><span>HP</span><span id="hp">–</span></div>
+        <div class="stat"><span title="Health. At zero the run ends immediately.">Health</span><span id="hp">–</span></div>
         <div class="bar hp"><i id="hpbar"></i></div>
-        <div class="stat"><span>XP · lvl <b id="lvl">1</b></span><span id="xp">–</span></div>
+        <div class="stat"><span title="Experience toward the next level. Levelling restores you to full health.">Experience · lvl <b id="lvl">1</b></span><span id="xp">–</span></div>
         <div class="bar xp"><i id="xpbar"></i></div>
-        <div class="stat"><span>Attack</span><span id="atk">–</span></div>
-        <div class="stat"><span>Defense</span><span id="def">–</span></div>
-        <div class="stat"><span>Potions</span><span id="pot">–</span></div>
-        <div class="stat"><span>Gold</span><span id="gold">–</span></div>
-        <div class="stat"><span>Depth</span><span id="depth">–</span></div>
-        <div class="stat"><span>Turn</span><span id="turn">–</span></div>
-        <div class="stat"><span>Score</span><span id="score">–</span></div>
+        <div class="stat"><span title="How hard you hit. Damage is this plus a small random roll, minus the target's defence.">Attack</span><span id="atk">–</span></div>
+        <div class="stat"><span title="Subtracted from every blow you take. Each hit always does at least 1.">Defence</span><span id="def">–</span></div>
+        <div class="stat"><span title="Press Q to drink one. Restores up to 18 health and costs a turn.">Potions</span><span id="pot">–</span></div>
+        <div class="stat"><span title="Counts toward your score. Picked up automatically.">Gold</span><span id="gold">–</span></div>
+        <div class="stat"><span title="Turns taken. Monsters act once for each action you take.">Turn</span><span id="turn">–</span></div>
+        <div class="stat"><span title="Gold + 10 per kill + 50 per floor + 500 for the Shard.">Score</span><span id="score">–</span></div>
       </div>
-      <div class="card" style="margin-top:12px">
-        <h2>In view</h2>
-        <div id="mobs"><div style="color:#5a6a82">nothing stirs</div></div>
+
+      <div class="card">
+        <h2>Threats <span class="spacer"></span><span id="threat-count"></span></h2>
+        <div id="threats"><div class="none">Nothing in sight.</div></div>
       </div>
-      <div class="card" style="margin-top:12px">
-        <h2>Move</h2>
+
+      <div class="card">
+        <h2>Actions</h2>
         <div class="pad">
-          <button data-act="nw">↖</button><button data-act="n">↑</button><button data-act="ne">↗</button>
-          <button data-act="w">←</button><button data-act="wait">·</button><button data-act="e">→</button>
-          <button data-act="sw">↙</button><button data-act="s">↓</button><button data-act="se">↘</button>
+          <button data-act="nw" title="Move north-west (Y)">↖</button>
+          <button data-act="n"  title="Move north (W / ↑ / K)">↑</button>
+          <button data-act="ne" title="Move north-east (U)">↗</button>
+          <button data-act="w"  title="Move west (A / ← / H)">←</button>
+          <button data-act="wait" title="Skip a turn and let monsters act (.)">·</button>
+          <button data-act="e"  title="Move east (D / → / L)">→</button>
+          <button data-act="sw" title="Move south-west (B)">↙</button>
+          <button data-act="s"  title="Move south (S / ↓ / J)">↓</button>
+          <button data-act="se" title="Move south-east (N)">↘</button>
         </div>
-        <div class="pad" style="grid-template-columns:1fr 1fr">
-          <button data-act="quaff">Quaff</button>
-          <button data-act="descend">Descend</button>
+        <div class="acts">
+          <button id="quaff" data-act="quaff"
+                  title="Traditionally 'quaff'. Restores up to 18 health and costs a turn, during which adjacent monsters still hit you.">
+            Drink potion <span class="hint">— Q</span>
+          </button>
+          <button id="descend" data-act="descend"
+                  title="Only works while standing on the stairs (&gt;). There is no way back up.">
+            Descend to next floor <span class="hint">— &gt;</span>
+          </button>
+        </div>
+        <div class="keys">
+          Walking into a monster <b>attacks it</b> — there is no attack key.<br />
+          Walking over an item <b>picks it up</b> automatically.
         </div>
       </div>
     </div>
   </div>
 
-  <div class="card" style="margin-top:12px">
-    <h2>Log</h2>
-    <div id="log"></div>
-    <div class="keys">
-      <b>arrows / wasd / hjkl</b> move · <b>yubn</b> diagonals · <b>.</b> wait ·
-      <b>q</b> quaff · <b>&gt;</b> descend stairs
+  <div class="card">
+    <h2>
+      Log
+      <span class="spacer"></span>
+      <span class="filters">
+        <button data-filter="all" aria-pressed="true">All</button>
+        <button data-filter="combat" aria-pressed="false">Combat</button>
+        <button data-filter="gains" aria-pressed="false">Gains</button>
+      </span>
+    </h2>
+    <div id="log" role="log" aria-live="polite"></div>
+  </div>
+</div>
+
+<!-- ------------------------------------------------------------ overlays -->
+<div class="overlay" id="help" role="dialog" aria-modal="true" aria-label="Legend and rules">
+  <div class="sheet">
+    <button class="close ghost" data-close="help">Close ✕</button>
+    <h3>Legend</h3>
+    <p>Every symbol the dungeon can draw. Creature statistics come from the game itself, so they cannot be out of date.</p>
+    <h4>The dungeon</h4>
+    <div class="legend" id="legend-terrain"></div>
+    <h4>Creatures</h4>
+    <div class="legend" id="legend-mobs"></div>
+
+    <h4>Fog of war</h4>
+    <div class="fog-demo">
+      <div><span class="sample v-floor">.</span>Bright — in sight right now</div>
+      <div><span class="sample m-floor">.</span>Dim — explored, remembered, not currently seen</div>
+      <div><span class="sample" style="color:#2b3242">▒</span>Blank — never explored</div>
+    </div>
+    <p>You see roughly <b id="fog-radius">8</b> tiles in every direction, and walls block that line of sight.</p>
+    <p><b>Creatures are drawn only while you can actually see them.</b> A corridor you explored earlier is shown from memory — anything that wandered into it since is invisible to you. Items work the other way round: once you have seen a potion or pile of gold, it stays on your map even when out of sight.</p>
+    <p>The dungeon beyond your sight is never sent to your browser at all, so nothing can be revealed by inspecting the page.</p>
+
+    <h4>Rules worth knowing</h4>
+    <p><b>Moving into a creature attacks it.</b> Every action you take gives every awake monster a turn, so standing next to three creatures means taking three attacks per move.</p>
+    <p><b>Damage always does at least 1</b>, however high your defence.</p>
+    <p><b>You never heal on your own.</b> Only potions and levelling up restore health. Levelling restores you to full.</p>
+    <p><b>Descending is one-way.</b> There are no up-stairs.</p>
+  </div>
+</div>
+
+<div class="overlay" id="tutorial" role="dialog" aria-modal="true" aria-label="How to play">
+  <div class="sheet">
+    <div class="steps" id="tut-steps"></div>
+    <div class="dots" id="tut-dots"></div>
+    <div class="row-btns">
+      <button id="tut-skip" class="ghost">Skip</button>
+      <span>
+        <button id="tut-prev">Back</button>
+        <button id="tut-next">Next</button>
+      </span>
     </div>
   </div>
 </div>
 
-<script>
-const KEYS = {
-  ArrowUp:'n', ArrowDown:'s', ArrowLeft:'w', ArrowRight:'e',
-  w:'n', s:'s', a:'w', d:'e',
-  k:'n', j:'s', h:'w', l:'e',
-  y:'nw', u:'ne', b:'sw', n:'se',
-  '.':'wait', q:'quaff', '>':'descend',
-};
-const GLYPH = {
-  '@': 'you', '#': 'wall', '.': 'floor', '>': 'stairs',
-  '$': 'gold', '!': 'potion', '*': 'shard',
-};
-const $ = id => document.getElementById(id);
-let game = null, busy = false;
+<div class="overlay" id="outcome" role="dialog" aria-modal="true" aria-label="Run over">
+  <div class="sheet">
+    <button class="close ghost" data-close="outcome">Close ✕</button>
+    <h3 id="outcome-title">—</h3>
+    <div id="outcome-body"></div>
+    <div class="row-btns" style="margin-top:16px">
+      <button id="again">Start a new run</button>
+      <button class="ghost" data-close="outcome">Look at the map</button>
+    </div>
+  </div>
+</div>
 
-function cls(ch, lit) {
-  if (ch === ' ') return 'unknown';
-  if (ch === '@') return 'you';
-  if (ch === '#') return lit === 'v' ? 'v-wall' : 'm-wall';
-  if (ch === '.') return lit === 'v' ? 'v-floor' : 'm-floor';
-  if (ch === '>') return 'stairs';
-  if (ch === '$') return 'gold';
-  if (ch === '!') return 'potion';
-  if (ch === '*') return 'shard';
-  return lit === 'v' ? 'mob' : 'mob m';
-}
-
-function esc(ch) {
-  return ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch === '&' ? '&amp;' : ch;
-}
-
-function draw(state) {
-  game = state;
-  let html = '';
-  for (let y = 0; y < state.height; y++) {
-    const row = state.tiles[y], lit = state.light[y];
-    let run = '', runCls = null;
-    for (let x = 0; x < row.length; x++) {
-      const c = cls(row[x], lit[x]);
-      if (c !== runCls) {
-        if (runCls !== null) html += `<span class="${runCls}">${run}</span>`;
-        run = ''; runCls = c;
-      }
-      run += esc(row[x]);
-    }
-    html += `<span class="${runCls}">${run}</span>\n`;
-  }
-  $('map').innerHTML = html;
-
-  const p = state.player;
-  $('hp').textContent = `${p.hp} / ${p.max_hp}`;
-  $('hpbar').style.width = (100 * p.hp / p.max_hp) + '%';
-  $('xp').textContent = `${p.xp} / ${p.xp_to_next}`;
-  $('xpbar').style.width = (100 * p.xp / p.xp_to_next) + '%';
-  $('lvl').textContent = p.level;
-  $('atk').textContent = p.attack;
-  $('def').textContent = p.defense;
-  $('pot').textContent = p.potions;
-  $('gold').textContent = p.gold;
-  $('depth').textContent = `${state.depth} / ${state.max_depth}` + (state.on_stairs ? ' ▼' : '');
-  $('turn').textContent = state.turn;
-  $('score').textContent = state.score;
-
-  $('mobs').innerHTML = state.visible_monsters.length
-    ? state.visible_monsters.map(m =>
-        `<div><span class="mob">${m.glyph}</span> ${m.name}<span>${m.hp}/${m.max_hp}</span></div>`).join('')
-    : '<div style="color:#5a6a82">nothing stirs</div>';
-
-  const log = $('log');
-  log.innerHTML = state.messages.map(m => `<div>${m.replace(/[<>&]/g, esc)}</div>`).join('');
-  log.scrollTop = log.scrollHeight;
-
-  const banner = $('banner');
-  banner.className = state.status === 'playing' ? '' : 'banner ' + state.status;
-  banner.textContent = state.status === 'won'
-    ? `You escaped with the Shard — score ${state.score}`
-    : state.status === 'dead'
-      ? `You died on depth ${state.depth} — score ${state.score}`
-      : '';
-
-  $('seed').value = state.seed;
-}
-
-async function call(path, options) {
-  // Resolved against <base href>, so a prefix is applied automatically.
-  const res = await fetch(new URL(path, document.baseURI), options);
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.detail || res.statusText);
-  return body;
-}
-
-async function newGame() {
-  const raw = $('seed').value.trim();
-  const seed = raw === '' ? null : Number(raw);
-  draw(await call('games', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ seed: Number.isInteger(seed) ? seed : null }),
-  }));
-}
-
-async function act(action) {
-  if (!game || busy || game.status !== 'playing') return;
-  busy = true;
-  try {
-    draw(await call(`games/${game.id}/actions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action }),
-    }));
-  } catch (err) {
-    const log = $('log');
-    log.insertAdjacentHTML('beforeend', `<div style="color:#e0a252">${err.message}</div>`);
-    log.scrollTop = log.scrollHeight;
-  } finally {
-    busy = false;
-  }
-}
-
-document.addEventListener('keydown', e => {
-  if (e.target.tagName === 'INPUT') return;
-  const action = KEYS[e.key] ?? KEYS[e.key.toLowerCase()];
-  if (action) { e.preventDefault(); act(action); }
-});
-document.querySelectorAll('[data-act]').forEach(btn =>
-  btn.addEventListener('click', () => act(btn.dataset.act)));
-$('new').addEventListener('click', newGame);
-$('seed').addEventListener('keydown', e => { if (e.key === 'Enter') newGame(); });
-
-newGame();
-</script>
+<script src="static/app.js"></script>
 </body>
 </html>

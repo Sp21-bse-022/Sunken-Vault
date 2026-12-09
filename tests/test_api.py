@@ -253,3 +253,21 @@ def test_events_classify_a_wall_bump():
             if state["status"] != "playing":
                 break
     raise AssertionError("never bumped a wall — the map has no walls?")
+
+
+def test_static_assets_are_served():
+    # index.html links these relatively; without the StaticFiles mount they
+    # 404 and the page renders unstyled with no behaviour at all.
+    for path, kind in [("/static/style.css", "text/css"), ("/static/app.js", "javascript")]:
+        response = client.get(path)
+        assert response.status_code == 200, path
+        assert kind in response.headers["content-type"]
+
+
+def test_index_links_assets_relatively_so_a_prefix_applies():
+    body = client.get("/", headers={"X-Forwarded-Prefix": "/game"}).text
+    assert '<base href="/game/" />' in body
+    # Absolute "/static/..." would escape the prefix and 404 behind nginx.
+    assert 'href="static/style.css"' in body
+    assert 'src="static/app.js"' in body
+    assert '"/static/' not in body
