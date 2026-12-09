@@ -296,6 +296,10 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment: production
+    # A Tailscale SSH rule with action "check" prints a browser URL and waits
+    # for a human that CI does not have. Without a bound that hangs until the
+    # 6-hour default and bills every minute of it.
+    timeout-minutes: 10
     steps:
       # The auth key must carry `tag:ci` — the tailnet ACL grants SSH on the
       # basis of that tag, so an untagged node is refused at the policy layer.
@@ -321,6 +325,18 @@ jobs:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
           IMAGE="$DOCKERHUB_USERNAME/$IMAGE_NAME:$TAG"
+          # Prove the ACL grants non-interactive access before committing to
+          # the real deploy: an "accept" rule answers in under a second, a
+          # "check" rule blocks on a browser login and trips this timeout
+          # with a message that names the actual problem.
+          if ! timeout 30 tailscale ssh "deploy@$DEPLOY_HOST" true 2>&1; then
+            echo "::error::Could not open a non-interactive session to $DEPLOY_HOST."
+            echo "  Most likely the ACL matched an 'action: check' rule, which waits"
+            echo "  for a browser login CI cannot complete. Confirm TS_AUTHKEY was"
+            echo "  regenerated WITH 'tag:ci' — an untagged runner falls through to"
+            echo "  the check rule instead of the accept rule."
+            exit 1
+          fi
           tailscale ssh "deploy@$DEPLOY_HOST" bash -s <<EOF
           set -euo pipefail
           docker pull $IMAGE
