@@ -324,20 +324,36 @@ jobs:
           TAG: ${{ needs.build-and-push.outputs.tag }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
-          IMAGE="$DOCKERHUB_USERNAME/$IMAGE_NAME:$TAG"
+          # Every one of these arrives from a GitHub secret or variable, and
+          # a value pasted with a trailing newline carries it through intact.
+          # Inside an image reference that newline is fatal and Docker reports
+          # only "invalid reference format", naming neither the value nor the
+          # character. Trim before use, not after a failed deploy.
+          user=$(printf '%s' "$DOCKERHUB_USERNAME" | tr -d '[:space:]')
+          name=$(printf '%s' "$IMAGE_NAME"         | tr -d '[:space:]')
+          tag=$( printf '%s' "$TAG"                | tr -d '[:space:]')
+          host=$(printf '%s' "$DEPLOY_HOST"        | tr -d '[:space:]')
+          for v in user name tag host; do
+            if [ -z "${!v}" ]; then
+              echo "::error::$v is empty once trimmed — check the matching secret/variable"
+              exit 1
+            fi
+          done
+          IMAGE="$user/$name:$tag"
+          echo "Deploying $name:$tag to the tagged host"
           # Prove the ACL grants non-interactive access before committing to
           # the real deploy: an "accept" rule answers in under a second, a
           # "check" rule blocks on a browser login and trips this timeout
           # with a message that names the actual problem.
-          if ! timeout 30 tailscale ssh "deploy@$DEPLOY_HOST" true 2>&1; then
-            echo "::error::Could not open a non-interactive session to $DEPLOY_HOST."
+          if ! timeout 30 tailscale ssh "deploy@$host" true 2>&1; then
+            echo "::error::Could not open a non-interactive session to $host."
             echo "  Most likely the ACL matched an 'action: check' rule, which waits"
             echo "  for a browser login CI cannot complete. Confirm TS_AUTHKEY was"
             echo "  regenerated WITH 'tag:ci' — an untagged runner falls through to"
             echo "  the check rule instead of the accept rule."
             exit 1
           fi
-          tailscale ssh "deploy@$DEPLOY_HOST" bash -s <<EOF
+          tailscale ssh "deploy@$host" bash -s <<EOF
           set -euo pipefail
           docker pull $IMAGE
           docker rm -f vault 2>/dev/null || true
