@@ -31,6 +31,29 @@ def test_index_serves_the_ui():
     assert "Sunken Vault" in response.text
 
 
+def test_index_carries_a_base_href_for_relative_api_calls():
+    # The client resolves every fetch against <base href>; without it the
+    # calls go to the site root and 404 behind a reverse-proxy prefix.
+    response = client.get("/")
+    assert '<base href="/" />' in response.text
+
+
+def test_index_rewrites_base_href_from_root_path(monkeypatch):
+    import importlib
+
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("ROOT_PATH", "/game/")
+    module = importlib.reload(importlib.import_module("app.main"))
+    try:
+        body = TestClient(module.app).get("/").text
+        # Trailing slash stripped from the env value, re-added in the tag.
+        assert '<base href="/game/" />' in body
+    finally:
+        monkeypatch.delenv("ROOT_PATH")
+        importlib.reload(module)
+
+
 def test_create_game_returns_a_rendered_dungeon():
     state = new_game()
     assert state["status"] == "playing"

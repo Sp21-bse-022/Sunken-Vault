@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<!-- Rewritten by the server from ROOT_PATH. Every fetch below is
+     relative, so the app works at / or under an nginx prefix such as
+     /game without a rebuild. -->
+<base href="/" />
 <title>Sunken Vault</title>
 <style>
   :root {
@@ -236,8 +240,9 @@ function draw(state) {
   $('seed').value = state.seed;
 }
 
-async function call(url, options) {
-  const res = await fetch(url, options);
+async function call(path, options) {
+  // Resolved against <base href>, so a prefix is applied automatically.
+  const res = await fetch(new URL(path, document.baseURI), options);
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.detail || res.statusText);
   return body;
@@ -246,7 +251,7 @@ async function call(url, options) {
 async function newGame() {
   const raw = $('seed').value.trim();
   const seed = raw === '' ? null : Number(raw);
-  draw(await call('/games', {
+  draw(await call('games', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ seed: Number.isInteger(seed) ? seed : null }),
@@ -257,7 +262,7 @@ async function act(action) {
   if (!game || busy || game.status !== 'playing') return;
   busy = true;
   try {
-    draw(await call(`/games/${game.id}/actions`, {
+    draw(await call(`games/${game.id}/actions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action }),

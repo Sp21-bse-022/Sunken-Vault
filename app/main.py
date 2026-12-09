@@ -1,9 +1,10 @@
+import os
 import secrets
 import uuid
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, status
-from fastapi.responses import FileResponse
+from fastapi.responses import HTMLResponse
 
 from app.game.engine import InvalidAction, new_game, perform
 from app.game.view import render
@@ -12,7 +13,13 @@ from app.store import store
 
 STATIC_DIR = Path(__file__).parent / "static"
 
+# Set when a reverse proxy serves the app under a prefix and strips it before
+# forwarding — e.g. nginx `location /game/ { proxy_pass http://…:7000/; }`
+# needs ROOT_PATH=/game. Empty (the default) means served at the root.
+ROOT_PATH = os.environ.get("ROOT_PATH", "").rstrip("/")
+
 app = FastAPI(
+    root_path=ROOT_PATH,
     title="Sunken Vault",
     description=(
         "A seeded turn-based roguelike. Every dungeon is reproducible from its "
@@ -23,8 +30,11 @@ app = FastAPI(
 
 
 @app.get("/", include_in_schema=False)
-def index() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html")
+def index() -> HTMLResponse:
+    # The client resolves every API call against <base href>. Rewriting it
+    # here is what lets one build serve correctly at any mount point.
+    html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    return HTMLResponse(html.replace('<base href="/" />', f'<base href="{ROOT_PATH}/" />'))
 
 
 @app.get("/health")

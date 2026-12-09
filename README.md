@@ -164,6 +164,34 @@ over a tunnel is most of the build.
 The quality gate reads a verdict; it does not define one. The coverage
 condition lives in SonarQube itself — see [`sonarqube/README.md`](sonarqube/README.md).
 
+## Serving behind a reverse proxy
+
+The client resolves every API call against `<base href>` rather than the site
+root, and the server rewrites that tag from the `ROOT_PATH` environment
+variable. One image therefore serves correctly at `/` or under a prefix,
+without a rebuild.
+
+| Arrangement | `ROOT_PATH` | nginx |
+| --- | --- | --- |
+| At the root | unset | `location / { proxy_pass http://127.0.0.1:7000; }` |
+| Under `/game/` | `/game` | `location /game/ { proxy_pass http://127.0.0.1:7000/; }` |
+
+The trailing slash on `proxy_pass` is what strips the prefix. Without it the
+app receives `/game/games` and returns 404 — the failure looks like a broken
+frontend rather than a proxy mistake, because the page loads and only the API
+calls underneath it fail.
+
+A ready config is in [`deploy/nginx-sunken-vault.conf`](deploy/nginx-sunken-vault.conf):
+
+```bash
+sudo cp deploy/nginx-sunken-vault.conf /etc/nginx/sites-available/sunken-vault
+sudo ln -s /etc/nginx/sites-available/sunken-vault /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+The container publishes on `127.0.0.1:7000`, so nginx is the only listener
+reachable from outside the host.
+
 ## Layout
 
 ```
@@ -179,6 +207,7 @@ app/
   static/index.html  the client
 tests/               58 tests
 Dockerfile           builder -> test -> runtime
+deploy/              nginx reverse-proxy config
 .github/workflows/   GitHub Actions pipeline
 ```
 
