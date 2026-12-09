@@ -1,7 +1,7 @@
 """Turns a Game into the fog-of-war-filtered payload the client renders."""
 
 from app.game.dungeon import MAX_DEPTH
-from app.game.engine import Game
+from app.game.engine import SIGHT_RADIUS, Game
 from app.game.entities import ITEM_GLYPHS
 
 UNKNOWN = " "
@@ -62,20 +62,39 @@ def render(game: Game) -> dict:
             "kills": player.kills,
             "has_shard": player.has_shard,
         },
+        # Coordinates and stats leak nothing: these monsters are already
+        # painted at exactly these cells in `tiles`, so a client could recover
+        # the position by scanning for the glyph. The FOV filter below is what
+        # enforces fog of war, and it is unchanged.
         "visible_monsters": sorted(
             (
                 {
+                    "key": m.spec.key,
                     "name": m.spec.name,
                     "glyph": m.spec.glyph,
                     "hp": m.hp,
                     "max_hp": m.spec.hp,
+                    "attack": m.spec.attack,
+                    "defense": m.spec.defense,
+                    "xp": m.spec.xp,
+                    "x": m.x,
+                    "y": m.y,
+                    # Asleep monsters have not noticed the player yet and will
+                    # not move or attack until they do.
+                    "awake": m.awake,
                 }
                 for m in level.monsters
                 if (m.x, m.y) in game.visible
             ),
-            key=lambda m: m["name"],
+            key=lambda m: (m["name"], m["x"], m["y"]),
         ),
-        "messages": game.messages[-12:],
+        # The engine retains MAX_MESSAGES; shipping only 12 of them was
+        # throwing away scrollback the client never got the chance to show.
+        "messages": game.messages[-60:],
+        "events": game.events[-60:],
+        "killed_by": game.killed_by,
+        # So the fog-of-war help text cannot drift from the engine constant.
+        "sight_radius": SIGHT_RADIUS,
         "score": player.gold
         + player.kills * 10
         + (game.depth - 1) * 50

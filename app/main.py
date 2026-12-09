@@ -6,8 +6,11 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 
+from app.game.dungeon import MAX_DEPTH
 from app.game.engine import InvalidAction, new_game, perform
+from app.game.entities import ITEM_GLYPHS, MONSTER_KINDS
 from app.game.view import render
 from app.models import ACTIONS, ActionRequest, NewGameRequest
 from app.store import store
@@ -50,6 +53,11 @@ app = FastAPI(
 )
 
 
+# index.html is served by the route below so its <base href> can be rewritten;
+# everything else beside it (stylesheet, script) is served straight from disk.
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
 @app.get("/", include_in_schema=False)
 def index(request: Request) -> HTMLResponse:
     # The client resolves every API call against <base href>. nginx strips its
@@ -68,6 +76,33 @@ def health() -> dict[str, str | int]:
 @app.get("/actions")
 def list_actions() -> dict[str, list[str]]:
     return {"actions": ACTIONS}
+
+
+@app.get("/bestiary")
+def bestiary() -> dict:
+    """The glyph legend and creature stats, so the UI never hardcodes them.
+
+    Derived from the same constants the engine uses, and describes the game in
+    general rather than any particular dungeon — it reveals nothing about a
+    level the player has not explored.
+    """
+    return {
+        "max_depth": MAX_DEPTH,
+        "monsters": [
+            {
+                "key": k.key,
+                "name": k.name,
+                "glyph": k.glyph,
+                "hp": k.hp,
+                "attack": k.attack,
+                "defense": k.defense,
+                "xp": k.xp,
+                "min_depth": k.min_depth,
+            }
+            for k in MONSTER_KINDS.values()
+        ],
+        "items": ITEM_GLYPHS,
+    }
 
 
 @app.post("/games", status_code=status.HTTP_201_CREATED)

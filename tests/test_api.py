@@ -134,3 +134,122 @@ def test_negative_seed_is_rejected():
 def test_actions_endpoint_lists_every_verb():
     actions = client.get("/actions").json()["actions"]
     assert {"n", "s", "e", "w", "wait", "quaff", "descend"} <= set(actions)
+
+
+# --------------------------------------------------------------- phase 0 API
+# The UX overhaul reads these fields; they are additive, so nothing above
+# changes, but each needs a test or it can regress silently.
+
+
+def test_bestiary_lists_every_monster_and_item_glyph():
+    body = client.get("/bestiary").json()
+    glyphs = {m["glyph"] for m in body["monsters"]}
+    assert glyphs == {"r", "g", "s", "O", "W", "D"}
+    assert body["items"] == {"potion": "!", "gold": "$", "shard": "*"}
+    assert body["max_depth"] == 8
+
+
+def test_bestiary_is_not_level_specific():
+    # It must describe the game, never a particular dungeon — two different
+    # seeds cannot produce different bestiaries, or it would leak level content.
+    client.post("/games", json={"seed": 1})
+    first = client.get("/bestiary").json()
+    client.post("/games", json={"seed": 999})
+    assert client.get("/bestiary").json() == first
+
+
+def test_state_exposes_sight_radius_so_help_text_cannot_drift():
+    from app.game.engine import SIGHT_RADIUS
+
+    state = new_game()
+    assert state["sight_radius"] == SIGHT_RADIUS
+
+
+def _sighting(seeds=range(1, 40), steps=60):
+    """First (payload, monster) where a monster is genuinely in view.
+
+    Drives the engine directly rather than the HTTP client: the routes return
+    render() verbatim, so the payload is identical, and the seed hunt costs
+    milliseconds instead of hundreds of round trips. Scans rather than skips,
+    so the assertions below always run.
+    """
+    from app.game.engine import InvalidAction, perform
+    from app.game.engine import new_game as engine_new_game
+    from app.game.view import render
+
+    for seed in seeds:
+        game = engine_new_game(f"probe{seed}", seed)
+        for _ in range(steps):
+            payload = render(game)
+            if payload["visible_monsters"]:
+                return game, payload, payload["visible_monsters"][0]
+            if game.status != "playing":
+                break
+            try:
+                perform(game, "e")
+            except InvalidAction:
+                break
+    raise AssertionError("no monster sighted across any seed — spawn tables broken?")
+
+
+def test_visible_monsters_carry_position_and_stats():
+    _, payload, mob = _sighting()
+    assert set(mob) >= {
+        "key",
+        "name",
+        "glyph",
+        "hp",
+        "max_hp",
+        "attack",
+        "defense",
+        "xp",
+        "x",
+        "y",
+        "awake",
+    }
+    # The coordinates must point at that monster's own glyph on the map, which
+    # is also the proof they reveal nothing the player cannot already see.
+    assert payload["tiles"][mob["y"]][mob["x"]] == mob["glyph"]
+    assert payload["light"][mob["y"]][mob["x"]] == "v"
+
+
+def test_visible_monsters_stay_inside_the_field_of_view():
+    from app.game.engine import perform
+    from app.game.view import render
+
+    game, payload, _ = _sighting()
+    for _ in range(40):
+        for mob in payload["visible_monsters"]:
+            assert payload["light"][mob["y"]][mob["x"]] == "v", "leaked an unseen monster"
+        if game.status != "playing":
+            break
+        perform(game, "e")
+        payload = render(game)
+
+
+def test_the_route_returns_the_enriched_monster_payload():
+    # Guards the wiring: the engine-level tests above would still pass if a
+    # route stopped returning render() unchanged.
+    state = client.post("/games", json={"seed": 42}).json()
+    assert "visible_monsters" in state
+    assert "events" in state
+    assert "sight_radius" in state
+
+
+def test_events_mirror_messages_without_replacing_them():
+    state = client.post("/games", json={"seed": 42}).json()
+    assert isinstance(state["messages"][0], str), "messages must stay plain strings"
+    assert state["events"][0]["kind"] == "start"
+    assert state["events"][0]["text"] == state["messages"][0]
+
+
+def test_events_classify_a_wall_bump():
+    for seed in range(1, 20):
+        state = client.post("/games", json={"seed": seed}).json()
+        for _ in range(60):
+            state = client.post(f"/games/{state['id']}/actions", json={"action": "n"}).json()
+            if "blocked" in [e["kind"] for e in state["events"]]:
+                return
+            if state["status"] != "playing":
+                break
+    raise AssertionError("never bumped a wall — the map has no walls?")

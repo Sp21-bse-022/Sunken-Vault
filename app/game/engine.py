@@ -37,11 +37,19 @@ class Game:
     status: str = "playing"  # playing | dead | won
     turn: int = 0
     messages: list[str] = field(default_factory=list)
+    # Structured twin of `messages`, for a client that wants to style a hit
+    # differently from a heal. `messages` keeps its exact wording and type —
+    # tests assert on both, and parsing prose back into events is a silent
+    # failure waiting for the first reword.
+    events: list[dict] = field(default_factory=list)
     visible: set[tuple[int, int]] = field(default_factory=set)
+    killed_by: str | None = None
 
-    def log(self, message: str) -> None:
+    def log(self, message: str, kind: str = "info", **data) -> None:
         self.messages.append(message)
         del self.messages[:-MAX_MESSAGES]
+        self.events.append({"turn": self.turn, "kind": kind, "text": message, **data})
+        del self.events[:-MAX_MESSAGES]
 
 
 def new_game(game_id: str, seed: int) -> Game:
@@ -55,7 +63,7 @@ def new_game(game_id: str, seed: int) -> Game:
         level=level,
         rng=Random(seed ^ 0x5EED),
     )
-    game.log("You descend into the Sunken Vault. Find the Shard on depth 8.")
+    game.log("You descend into the Sunken Vault. Find the Shard on depth 8.", "start")
     update_fov(game)
     return game
 
@@ -104,13 +112,22 @@ def _attack_monster(game: Game, monster: Monster) -> None:
     monster.hp -= damage
     monster.awake = True
     if monster.hp > 0:
-        game.log(f"You hit the {monster.spec.name} for {damage}.")
+        game.log(
+            f"You hit the {monster.spec.name} for {damage}.",
+            "player_hit",
+            target=monster.spec.name,
+            damage=damage,
+            target_hp=monster.hp,
+            target_max_hp=monster.spec.hp,
+        )
         return
     game.level.monsters.remove(monster)
     game.player.kills += 1
-    game.log(f"The {monster.spec.name} dies.")
+    game.log(f"The {monster.spec.name} dies.", "kill", target=monster.spec.name)
+    # Tagged here rather than inside grant_xp, which returns plain strings and
+    # whose signature is asserted on by the engine tests.
     for message in game.player.grant_xp(monster.spec.xp):
-        game.log(message)
+        game.log(message, "level_up", level=game.player.level)
 
 
 def _pick_up(game: Game) -> None:
@@ -121,14 +138,14 @@ def _pick_up(game: Game) -> None:
         game.level.items.remove(item)
         if item.kind == "gold":
             player.gold += item.amount
-            game.log(f"You pocket {item.amount} gold.")
+            game.log(f"You pocket {item.amount} gold.", "loot", gold=item.amount)
         elif item.kind == "potion":
             player.potions += 1
-            game.log("You pick up a healing potion.")
+            game.log("You pick up a healing potion.", "loot", potions=player.potions)
         elif item.kind == "shard":
             player.has_shard = True
             game.status = "won"
-            game.log("You seize the Sunken Shard. The vault trembles — you win!")
+            game.log("You seize the Sunken Shard. The vault trembles — you win!", "win")
 
 
 def _move_player(game: Game, direction: str) -> None:
@@ -139,7 +156,7 @@ def _move_player(game: Game, direction: str) -> None:
         _attack_monster(game, monster)
         return
     if not game.level.walkable(x, y):
-        game.log("A wall blocks your way.")
+        game.log("A wall blocks your way.", "blocked")
         return
     game.player.x, game.player.y = x, y
     _pick_up(game)
@@ -154,7 +171,12 @@ def _quaff(game: Game) -> None:
     player.potions -= 1
     healed = min(POTION_HEAL, player.max_hp - player.hp)
     player.hp += healed
-    game.log(f"You quaff a potion and recover {healed} HP.")
+    game.log(
+        f"You quaff a potion and recover {healed} HP.",
+        "heal",
+        healed=healed,
+        player_hp=player.hp,
+    )
 
 
 def _descend(game: Game) -> None:
@@ -164,7 +186,7 @@ def _descend(game: Game) -> None:
     game.level = generate_level(game.seed, game.depth)
     game.player.x, game.player.y = game.level.entry
     depth_note = " You sense the Shard nearby." if game.depth == MAX_DEPTH else ""
-    game.log(f"You descend to depth {game.depth}.{depth_note}")
+    game.log(f"You descend to depth {game.depth}.{depth_note}", "descend", depth=game.depth)
 
 
 def _monster_turns(game: Game) -> None:
@@ -181,11 +203,23 @@ def _monster_turns(game: Game) -> None:
         if max(abs(monster.x - player.x), abs(monster.y - player.y)) == 1:
             damage = _roll_damage(game.rng, monster.spec.attack, player.defense, spread=2)
             player.hp -= damage
-            game.log(f"The {monster.spec.name} hits you for {damage}.")
+            game.log(
+                f"The {monster.spec.name} hits you for {damage}.",
+                "monster_hit",
+                source=monster.spec.name,
+                damage=damage,
+                player_hp=player.hp,
+            )
             if player.hp <= 0:
                 player.hp = 0
                 game.status = "dead"
-                game.log(f"You are slain by the {monster.spec.name} on depth {game.depth}.")
+                game.killed_by = monster.spec.name
+                game.log(
+                    f"You are slain by the {monster.spec.name} on depth {game.depth}.",
+                    "death",
+                    killer=monster.spec.name,
+                    depth=game.depth,
+                )
                 return
             continue
 
@@ -211,7 +245,7 @@ def perform(game: Game, action: str) -> Game:
     if action in DIRECTIONS:
         _move_player(game, action)
     elif action == "wait":
-        game.log("You wait.")
+        game.log("You wait.", "wait")
     elif action == "quaff":
         _quaff(game)
     elif action == "descend":
