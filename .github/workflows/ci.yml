@@ -320,6 +320,7 @@ jobs:
       - name: Pull and restart the container
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
           IMAGE_NAME: ${{ vars.IMAGE_NAME || 'sunken-vault' }}
           TAG: ${{ needs.build-and-push.outputs.tag }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
@@ -333,7 +334,8 @@ jobs:
           name=$(printf '%s' "$IMAGE_NAME"         | tr -d '[:space:]')
           tag=$( printf '%s' "$TAG"                | tr -d '[:space:]')
           host=$(printf '%s' "$DEPLOY_HOST"        | tr -d '[:space:]')
-          for v in user name tag host; do
+          token=$(printf '%s' "$DOCKERHUB_TOKEN"   | tr -d '[:space:]')
+          for v in user name tag host token; do
             if [ -z "${!v}" ]; then
               echo "::error::$v is empty once trimmed — check the matching secret/variable"
               exit 1
@@ -353,8 +355,14 @@ jobs:
             echo "  the check rule instead of the accept rule."
             exit 1
           fi
+          # The token reaches the server inside this script on stdin, never
+          # as a process argument, so it is not visible in `ps` there. The
+          # trap runs on every exit path, so a failed pull still clears the
+          # credential rather than leaving it in deploy's docker config.
           tailscale ssh "deploy@$host" bash -s <<EOF
           set -euo pipefail
+          trap 'docker logout >/dev/null 2>&1 || true' EXIT
+          printf '%s' '$token' | docker login -u '$user' --password-stdin
           docker pull $IMAGE
           docker rm -f vault 2>/dev/null || true
           docker run -d --name vault --restart unless-stopped -p 127.0.0.1:7000:8000 $IMAGE
