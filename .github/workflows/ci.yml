@@ -197,11 +197,32 @@ jobs:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           IMAGE_NAME: ${{ vars.IMAGE_NAME || 'sunken-vault' }}
         run: |
-          echo "image=$DOCKERHUB_USERNAME/$IMAGE_NAME" >> "$GITHUB_OUTPUT"
+          # Secrets and variables routinely arrive with a trailing newline
+          # from a careless paste. Written straight to $GITHUB_OUTPUT that
+          # newline splits one key across two lines, the value is silently
+          # truncated, and the wreckage surfaces much later as buildx's
+          # "invalid reference format" on a tag containing a newline.
+          user=$(printf '%s' "$DOCKERHUB_USERNAME" | tr -d '[:space:]')
+          name=$(printf '%s' "$IMAGE_NAME"         | tr -d '[:space:]')
+          if [ -z "$user" ] || [ -z "$name" ]; then
+            echo "::error::DOCKERHUB_USERNAME or IMAGE_NAME is empty once trimmed"
+            exit 1
+          fi
+          image="$user/$name"
+          sha=$(printf '%s' "${{ github.sha }}" | cut -c1-7)
           # Immutable, traceable tags: run number and commit sha. `latest` is
           # the only mutable one and only ever moves on main.
-          echo "tag=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
-          echo "sha=$(echo '${{ github.sha }}' | cut -c1-7)" >> "$GITHUB_OUTPUT"
+          {
+            echo "image=$image"
+            echo "tag=${{ github.run_number }}"
+            echo "sha=$sha"
+          } >> "$GITHUB_OUTPUT"
+          # The name is masked in logs, so assert on its shape instead: this
+          # fails loudly here rather than opaquely inside buildx.
+          case "$image" in
+            */*) echo "✓ image reference well-formed (${#image} chars), tags: ${{ github.run_number }} $sha latest" ;;
+            *)   echo "::error::Image reference '$image' has no namespace"; exit 1 ;;
+          esac
 
       - uses: docker/setup-buildx-action@v3
 
