@@ -18,8 +18,10 @@ STATIC_DIR = Path(__file__).parent / "static"
 # needs ROOT_PATH=/game. Empty (the default) means served at the root.
 ROOT_PATH = os.environ.get("ROOT_PATH", "").rstrip("/")
 
+# ROOT_PATH is read above only to rewrite <base href>. The ASGI root_path
+# that fixes generated URLs in /docs is passed to uvicorn instead — the
+# FastAPI(root_path=...) parameter is deprecated.
 app = FastAPI(
-    root_path=ROOT_PATH,
     title="Sunken Vault",
     description=(
         "A seeded turn-based roguelike. Every dungeon is reproducible from its "
